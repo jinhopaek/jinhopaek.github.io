@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="실제 10년 시장 데이터로 S&amp;P 500·나스닥·금·비트코인·코스피·미국채의 리스크 패리티와 효율적 프런티어를 계산하는 포트폴리오 최적화기">
+<title>Frontier Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+html,body{margin:0}[hidden]{display:none!important}img{max-width:100%}
+.back{font-size:13px;color:var(--ink-2);text-decoration:none}.back:hover{color:var(--s1)}
+/* Layout: 퀀트 노트 — 라이브 프런티어 차트가 히어로, 옆에 포트폴리오 인스펙터, 아래로 데이터·백테스트·방법론. */
+:root{
+  --bg:#f2f4f7; --surface:#ffffff; --ink:#141922; --ink-2:#5a6472; --line:#e2e6ec; --axis:#c2c8d1;
+  --s1:#257de0; --s2:#f47230; --cloud:#8d97a5; --pos:#257de0; --neg:#ec4647; --mid:#eceef2;
+  --warn-bg:#fff3e6; --warn-ink:#8a3b00; --tip-bg:#141922; --tip-ink:#f2f4f7;
+  --display:"Bricolage Grotesque", "IBM Plex Sans KR", system-ui, sans-serif;
+  --body:"IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0d1015; --surface:#161a21; --ink:#e8ecf1; --ink-2:#98a2af; --line:#262c35; --axis:#3a424e;
+  --s1:#338ced; --s2:#e76624; --cloud:#6c7684; --pos:#338ced; --neg:#eb6263; --mid:#262b33;
+  --warn-bg:#3a2412; --warn-ink:#ffc999; --tip-bg:#e8ecf1; --tip-ink:#0d1015; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0d1015; --surface:#161a21; --ink:#e8ecf1; --ink-2:#98a2af; --line:#262c35; --axis:#3a424e;
+  --s1:#338ced; --s2:#e76624; --cloud:#6c7684; --pos:#338ced; --neg:#eb6263; --mid:#262b33;
+  --warn-bg:#3a2412; --warn-ink:#ffc999; --tip-bg:#e8ecf1; --tip-ink:#0d1015; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.6;word-break:keep-all}
+.wrap{max-width:1180px;margin:0 auto;padding-block:40px 56px;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));display:flex;flex-direction:column;gap:28px}
+.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;color:var(--ink-2)}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(40px,7vw,68px);line-height:.95;letter-spacing:-.03em;margin:8px 0 14px}
+h2{font-family:var(--body);font-weight:600;font-size:22px;letter-spacing:-.01em;margin:0;text-wrap:balance}
+.lede{max-width:62ch;margin:0;font-size:16.5px}
+.perf{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);margin:12px 0 0;font-variant-numeric:tabular-nums}
+.perf b{color:var(--s1);font-weight:500}
+
+.answer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:20px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px}
+.answer .big{font-family:var(--display);font-size:15px;color:var(--ink-2)}
+.cmpt th:first-child,.cmpt td:first-child{text-align:left}.cmpt th:last-child,.cmpt td:last-child{text-align:right}.cmpt tr.main td{font-weight:600}
+.answer .big strong{display:block;font-size:30px;color:var(--ink);letter-spacing:-.01em;margin-top:2px;font-family:var(--body);font-weight:600}
+.stack{display:flex;height:34px;border-radius:6px;overflow:hidden;gap:2px;background:var(--surface)}
+.stack i{display:block;height:100%;min-width:2px}
+.stack-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:13px}
+.stack-legend span{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.stack-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+
+.controls{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:center;padding:14px 18px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.ctl{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.ctl label,.ctl .lab{font-size:13px;color:var(--ink-2);white-space:nowrap}
+.ctl output{font-family:var(--mono);font-size:13px;min-width:4.5ch;font-variant-numeric:tabular-nums}
+.ctl small{font-size:11.5px;color:var(--ink-2)}
+input[type=range]{accent-color:var(--s1);width:130px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px;background:var(--bg)}
+.seg button{font:500 13px var(--body);color:var(--ink-2);background:transparent;border:0;border-radius:6px;padding:5px 11px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+button:focus-visible,input:focus-visible,.chart:focus-visible,summary:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:20px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--ink-2);margin-bottom:8px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{display:inline-block}
+.sw.line{width:18px;height:2px;border-radius:2px}
+.sw.dash{width:18px;height:0;border-top:2px dashed var(--s2)}
+.sw.dot{width:8px;height:8px;border-radius:50%}
+.chart{position:relative;height:440px;border-radius:6px;outline:none}
+.chart.short{height:300px}
+.chart canvas,.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.chart svg text{font-family:var(--mono);font-size:11px;fill:var(--ink-2)}
+.chart svg text.alab{fill:var(--ink);font-family:var(--body);font-size:12px;font-weight:500}
+.tip{position:absolute;pointer-events:none;background:var(--tip-bg);color:var(--tip-ink);font-size:12px;line-height:1.5;padding:8px 10px;border-radius:7px;max-width:230px;font-variant-numeric:tabular-nums;z-index:2}
+.tip b{font-weight:600}
+.tip .k{opacity:.7}
+.hint{font-size:12.5px;color:var(--ink-2);margin:10px 0 0}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-size:13px;color:var(--ink-2)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ftable{width:100%;font-size:12.5px;margin-top:8px}
+.ftable th,.ftable td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.ftable th:last-child,.ftable td:last-child{text-align:left}
+.ftable th{font-weight:500;color:var(--ink-2)}
+
+.panel{display:flex;flex-direction:column;gap:16px}
+.panel h2{font-size:24px;margin-top:4px}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 14px}
+.tile{display:flex;flex-direction:column;gap:0;padding:8px 0;border-top:2px solid var(--ink)}
+.tile .v{font-family:var(--display);font-size:25px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.tile .l{font-size:11.5px;color:var(--ink-2)}
+.wt{width:100%;font-size:13px}
+.wt th{font-weight:500;color:var(--ink-2);font-size:11.5px;text-align:left;padding:0 0 6px}
+.wt td{padding:5px 0;border-top:1px solid var(--line);vertical-align:middle}
+.wt td.n{padding-right:8px;white-space:nowrap}
+.wt td.b{width:34%;padding-left:6px}
+.bar{position:relative;height:16px}
+.bar .z{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--axis)}
+.bar .f{position:absolute;top:3px;height:10px;border-radius:2px}
+.bar .t{position:absolute;top:-1px;font-family:var(--mono);font-size:11px;color:var(--ink);white-space:nowrap}
+.note{font-size:12.5px;color:var(--ink-2);margin:0}
+
+.sub{color:var(--ink-2);margin:6px 0 0;max-width:72ch}
+.inputs-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:start;margin-top:14px}
+.at{width:100%;font-size:13.5px}
+.at th{font-weight:500;color:var(--ink-2);font-size:11.5px;text-align:right;padding:0 6px 8px;white-space:nowrap}
+.at th:nth-child(-n+2){text-align:left}
+.at td{padding:6px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+.at td:nth-child(-n+2){text-align:left}
+.at .cls{display:block;font-size:11.5px;color:var(--ink-2)}
+.num{font:13px var(--mono);width:58px;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);text-align:right}
+.ct{font-size:12px}
+.ct th{font-weight:500;color:var(--ink-2);padding:4px;white-space:nowrap;font-size:11.5px}
+.ct th.r{text-align:right}
+.ct td{padding:1px}
+.ct span{display:block;font:12px var(--mono);width:50px;padding:7px 2px;border-radius:4px;text-align:center;color:var(--ink)}
+.warn{background:var(--warn-bg);color:var(--warn-ink);padding:10px 12px;border-radius:8px;font-size:13px}
+.btn{font:500 13px var(--body);color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:7px;padding:7px 14px;cursor:pointer}
+.btn:hover{border-color:var(--ink-2)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+
+.method ol{margin:14px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px;counter-reset:s}
+.method li{counter-increment:s;min-width:0}
+.method li::before{content:"단계 " counter(s);font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--s1)}
+.method h3{font-size:16px;font-weight:600;margin:4px 0 6px}
+.method p{margin:0;font-size:14px;color:var(--ink-2)}
+.eq{display:block;font-family:var(--mono);font-size:12.5px;color:var(--ink);background:var(--bg);border-radius:6px;padding:8px 10px;margin:8px 0;overflow-x:auto;white-space:nowrap}
+.caveats{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px 24px;margin-top:12px}
+.caveats p{margin:0;font-size:14px;color:var(--ink-2)}
+.caveats b{color:var(--ink);font-weight:600;display:block;margin-bottom:2px}
+footer{font-size:12.5px;color:var(--ink-2);border-top:1px solid var(--line);padding-top:16px}
+
+@media (max-width:900px){ .grid,.inputs-grid,.answer{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:520px){ .chart{height:340px} .chart.short{height:260px} input[type=range]{width:110px} .tile .v{font-size:22px} }
+@media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <a class="back" href="../../">← 백진호 포트폴리오</a>
+    <div class="eyebrow">평균-분산 최적화 · 실제 시장 데이터 · Claude Code 제작 · 외부 라이브러리 없음</div>
+    <h1>Frontier Lab</h1>
+    <p class="lede">S&amp;P 500, 나스닥, 금, 비트코인, 코스피, 미국채. 여섯 자산의 실제 월간 가격으로 기대수익률·변동성·상관계수를 계산하고, 마코위츠 효율적 프런티어와 최적 비중을 브라우저에서 바로 풉니다.</p>
+    <p class="perf" id="perf">계산 중…</p>
+  </header>
+
+  <section class="answer" aria-labelledby="ansH">
+    <div class="big" id="ansH">기본 답 · 리스크 패리티<strong id="ansVol">–</strong><span id="ansSub" style="font-size:13px"></span></div>
+    <div>
+      <div class="stack" id="ansStack" role="img" aria-label="리스크 패리티 비중"></div>
+      <div class="stack-legend" id="ansLegend"></div>
+    </div>
+    <div style="grid-column:1/-1;min-width:0">
+      <div class="eyebrow">방식별 비교 · 같은 공분산, 같은 기간</div>
+      <div class="scroll"><table class="ftable cmpt" id="cmpTable"></table></div>
+      <p class="note" style="margin-top:8px">리스크 패리티는 기대수익률을 쓰지 않고 공분산만으로 비중을 정합니다. 최대 샤프 두 가지는 기대수익률 가정에 따라 결과가 달라지는 비교용입니다. 기간 연복리와 최대 낙폭은 공분산 추정 기간 동안 매월 리밸런싱한 <b>표본 내</b> 결과입니다.</p>
+    </div>
+  </section>
+
+  <div class="controls" role="group" aria-label="모델 설정">
+    <div class="ctl"><span class="lab" id="baseLab">기준 통화</span>
+      <div class="seg" role="group" aria-labelledby="baseLab"><button type="button" id="bKRW" aria-pressed="true">원화</button><button type="button" id="bUSD" aria-pressed="false">달러</button></div></div>
+    <div class="ctl"><label for="rf">무위험 수익률</label><input type="range" id="rf" min="0" max="6" step="0.01" value="3.39"><output id="rfOut">3.39%</output><small id="rfSrc"></small></div>
+    <div class="ctl"><label for="stress">위기 상관 스트레스</label><input type="range" id="stress" min="0" max="100" step="5" value="0"><output id="stressOut">0%</output></div>
+    <div class="ctl"><span class="lab" id="muLab">기대수익률 방식</span>
+      <div class="seg" role="group" aria-labelledby="muLab"><button type="button" id="mHist" aria-pressed="true">과거 평균</button><button type="button" id="mBL" aria-pressed="false">블랙-리터만</button><button type="button" id="mCus" aria-pressed="false">직접 입력</button></div></div>
+    <div class="ctl" id="muWinCtl"><span class="lab" id="winLab">기대수익 추정 기간</span>
+      <div class="seg" role="group" aria-labelledby="winLab"><button type="button" id="w120" aria-pressed="true">10년</button><button type="button" id="w60" aria-pressed="false">5년</button></div></div>
+    <div class="ctl"><span class="lab" id="covLab">공분산 추정 기간</span>
+      <div class="seg" role="group" aria-labelledby="covLab"><button type="button" id="c36" aria-pressed="false">3년</button><button type="button" id="c60" aria-pressed="false">5년</button><button type="button" id="c120" aria-pressed="true">10년</button></div></div>
+  </div>
+
+  <main class="grid">
+    <section class="card" aria-label="효율적 프런티어 차트">
+      <div class="legend">
+        <span><i class="sw line" style="background:var(--s1)"></i>효율적 프런티어</span>
+        <span><i class="sw dash"></i>자본시장선(CML)</span>
+        <span><i class="sw dot" style="background:var(--cloud);opacity:.6"></i>무작위 포트폴리오</span>
+        <span><i class="sw dot" style="background:var(--ink)"></i>개별 자산</span>
+        <span><i class="sw" style="width:9px;height:9px;background:var(--ink);border-radius:1px"></i>리스크 패리티</span>
+        <span><i class="sw" style="width:8px;height:8px;background:var(--s2);transform:rotate(45deg)"></i>최대 샤프</span>
+        <span><i class="sw dot" style="border:2px solid var(--s1);width:10px;height:10px"></i>최소 분산</span>
+      </div>
+      <div class="chart" id="chart" tabindex="0" aria-label="효율적 프런티어. 좌우 화살표로 곡선을 따라 이동합니다.">
+        <canvas id="cloud"></canvas><svg id="svg" role="img"></svg>
+        <div class="tip" id="tip" hidden></div>
+      </div>
+      <p class="hint">곡선 위에 마우스를 올려 읽기 · 점·자산·마커를 클릭해 비중 보기 · ← → 로 곡선 따라 이동</p>
+      <details><summary>프런티어를 표로 보기</summary><div class="scroll"><table class="ftable" id="ftable"></table></div></details>
+    </section>
+
+    <aside class="card panel" aria-live="polite">
+      <div><div class="eyebrow">선택한 포트폴리오</div><h2 id="selName">리스크 패리티</h2></div>
+      <div class="seg" role="group" aria-label="포트폴리오로 이동">
+        <button type="button" id="goRp" aria-pressed="true">리스크 패리티</button><button type="button" id="goTan" aria-pressed="false">최대 샤프</button>
+        <button type="button" id="goMin" aria-pressed="false">최소 분산</button>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="v" id="tRet">–</span><span class="l">기대수익률 (연)</span></div>
+        <div class="tile"><span class="v" id="tVol">–</span><span class="l">변동성 (연)</span></div>
+        <div class="tile"><span class="v" id="tSh">–</span><span class="l">샤프 비율</span></div>
+        <div class="tile"><span class="v" id="tDD">–</span><span class="l">최대 낙폭 (기간 내)</span></div>
+      </div>
+      <table class="wt"><thead><tr><th>자산</th><th>비중</th><th>위험 기여</th></tr></thead><tbody id="wbody"></tbody></table>
+      <p class="note" id="selNote"></p>
+    </aside>
+  </main>
+
+  <section class="card" aria-labelledby="btH">
+    <h2 id="btH">같은 기간에 들고 있었다면</h2>
+    <p class="sub">선택한 포트폴리오를 <span id="btPeriod"></span> 동안 매월 리밸런싱하며 보유했을 때의 누적 가치(시작 = 1, 로그 스케일)입니다. 기간은 공분산 추정 기간을 따릅니다. 이 기간 데이터로 비중을 정했으므로 <b>표본 내 결과</b>이고, 미래 성과를 뜻하지 않습니다.</p>
+    <div class="legend" style="margin-top:12px">
+      <span><i class="sw line" style="background:var(--s1)"></i>선택한 포트폴리오</span>
+      <span><i class="sw line" style="background:var(--s2)"></i>동일 비중</span>
+    </div>
+    <div class="chart short" id="bt"><svg id="btsvg" role="img" aria-label="누적 가치 차트"></svg><div class="tip" id="bttip" hidden></div></div>
+  </section>
+
+  <section aria-labelledby="assH">
+    <h2 id="assH">실제 데이터에서 계산한 입력값</h2>
+    <p class="sub" id="dataSub"></p>
+    <div class="inputs-grid">
+      <div class="card"><div class="scroll"><table class="at" id="atable"></table></div>
+        <div class="btnrow"><button type="button" class="btn" id="capBtc">비트코인 상한 5%</button><button type="button" class="btn" id="capOff">상한 모두 해제</button></div>
+        <div class="warn" id="warn" hidden style="margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <div class="eyebrow" style="margin-bottom:8px" id="ctTitle">상관계수 (월간 수익률 기준)</div>
+        <div class="scroll"><table class="ct" id="ctable"></table></div>
+      </div>
+    </div>
+    <div class="card" id="blCard" hidden style="margin-top:20px">
+      <h2 style="font-size:18px">블랙-리터만 설정</h2>
+      <p class="sub">기준 비중으로부터 시장이 암묵적으로 요구하는 균형 기대수익률(Π)을 역산하고, 내 전망을 넣으면 확신도만큼 그 방향으로 기울입니다. 전망 칸을 비워 두면 그 자산은 균형 수익률을 그대로 씁니다. 위험회피계수 δ = 2.5, τ = 0.05.</p>
+      <div class="ctl" style="margin-top:12px"><label for="conf">전망 확신도</label><input type="range" id="conf" min="5" max="95" step="5" value="50"><output id="confOut">50%</output></div>
+      <div class="scroll" style="margin-top:10px"><table class="at" id="bltable"></table></div>
+      <p class="note" style="margin-top:10px">기준 비중 기본값은 글로벌 60/40(주식 60%, 채권 40%)을 이 여섯 자산에 옮긴 것입니다. 주식 60%는 S&amp;P 500 50%, 코스피 10%로 나누고 채권 40%는 미국채에 넣었습니다. 주식 안의 배분은 가정이니 바꿔 넣어도 됩니다. 전망이 없으면 최대 샤프 결과는 기준 비중과 같아지고, 금·비트코인·나스닥은 전망을 넣어야 비중이 생깁니다. 합계가 100%가 아니면 자동으로 비율을 맞춥니다.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="cvH">
+    <h2 id="cvH">이 결과를 그대로 믿으면 안 되는 이유</h2>
+    <div class="caveats">
+      <p><b>과거 평균 = 미래 기대수익이라는 가정</b>연평균 수익률의 추정 오차는 대략 변동성÷√연수입니다. 10년 데이터로도 S&amp;P 500은 ±4.5%p, 비트코인은 ±23%p입니다. 기대수익 추정 기간을 5년으로 바꾸거나 블랙-리터만으로 전환해 비중이 얼마나 달라지는지 비교해 보세요.</p>
+      <p><b>비트코인의 지난 10년은 반복되기 어렵다</b>과거 평균 방식은 비트코인의 미래 기대수익을 연 70%대로 놓은 셈입니다. 블랙-리터만이나 직접 입력으로 현실적인 값을 넣거나, 상한을 걸어 비교해 보세요.</p>
+      <p><b>무위험 수익률은 기준 통화를 따른다</b>원화 기준이면 CD 91일물, 달러 기준이면 미국 3개월 국채 금리를 씁니다. 통화를 바꾸면 기본값도 함께 바뀝니다.</p>
+      <p><b>코스피는 가격지수</b>코스피는 배당을 뺀 가격지수(^KS11)라 총수익보다 연 1~2%p 낮게 잡혀 있습니다. 나머지 ETF는 배당 재투자를 반영한 수정주가입니다.</p>
+      <p><b>세금·환헤지·거래비용 미반영</b>해외 ETF 양도세, 환헤지 비용, 리밸런싱 비용, 비트코인 현물 접근성은 계산에 없습니다.</p>
+    </div>
+  </section>
+
+  <section class="method" aria-labelledby="mH">
+    <h2 id="mH">계산 방법</h2>
+    <ol>
+      <li><h3>월간 수익률</h3><p>Yahoo Finance 월말 수정종가로 월간 수익률을 구하고 연율화합니다. 원화 기준이면 달러 자산에 USD/KRW 월말 환율을 곱합니다. 기대수익과 공분산은 서로 다른 기간으로 추정할 수 있습니다.</p><span class="eq">μ = 12·mean(r),  σ = √12·sd(r)</span></li>
+      <li><h3>블랙-리터만</h3><p>기준 비중 w<sub>m</sub>에서 균형 초과수익 Π를 역산하고, 절대 전망 Q를 확신도로 정한 Ω만큼 반영합니다.</p><span class="eq">Π = δ·Σ·w<sub>m</sub></span><span class="eq">μ = [(τΣ)⁻¹ + PᵀΩ⁻¹P]⁻¹ [(τΣ)⁻¹Π + PᵀΩ⁻¹Q]</span><p>Ω<sub>ii</sub> = τ·(PΣPᵀ)<sub>ii</sub>·(1−c)/c, c는 확신도입니다. 마지막에 무위험 수익률을 더해 총 기대수익으로 바꿉니다.</p></li>
+      <li><h3>공분산과 스트레스</h3><p>스트레스 슬라이더는 모든 상관계수를 0.9 쪽으로 섞습니다. 위기 때 상관이 높아지는 현상을 흉내 냅니다.</p><span class="eq">Σ = D·R′·D,  R′ = (1−s)·R + s·0.9</span></li>
+      <li><h3>리스크 패리티 (기본 답)</h3><p>각 자산의 위험 기여 wᵢ·(Σw)ᵢ가 모두 같아지는 비중입니다. 아래 볼록 문제를 좌표 하강법으로 풀고 합이 1이 되도록 맞춥니다. 기대수익률이 필요 없습니다.</p><span class="eq">min ½·yᵀΣy − (1/n)·Σ log yᵢ,  w = y / Σy</span></li>
+      <li><h3>롱온리 + 상한 QP 경로</h3><p>약 180개의 위험회피 계수 λ마다 아래 문제를 가속 투영경사법(FISTA)으로 풀고, 상한이 있는 단체(simplex)로 정확히 투영합니다.</p><span class="eq">min ½·wᵀΣw − λ·μᵀw  s.t. 0 ≤ wᵢ ≤ uᵢ, Σwᵢ = 1</span></li>
+      <li><h3>최대 샤프와 위험 기여</h3><p>λ에 대한 황금분할 탐색으로 샤프 비율이 가장 높은 점을 찾습니다. 위험 기여는 각 자산이 포트폴리오 분산에서 차지하는 몫이며 합은 100%입니다.</p><span class="eq">RCᵢ = wᵢ·(Σw)ᵢ / wᵀΣw</span></li>
+    </ol>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const DATA={"months":["2016-10","2016-11","2016-12","2017-01","2017-02","2017-03","2017-04","2017-05","2017-06","2017-07","2017-08","2017-09","2017-10","2017-11","2017-12","2018-01","2018-02","2018-03","2018-04","2018-05","2018-06","2018-07","2018-08","2018-09","2018-10","2018-11","2018-12","2019-01","2019-02","2019-03","2019-04","2019-05","2019-06","2019-07","2019-08","2019-09","2019-10","2019-11","2019-12","2020-01","2020-02","2020-03","2020-04","2020-05","2020-06","2020-07","2020-08","2020-09","2020-10","2020-11","2020-12","2021-01","2021-02","2021-03","2021-04","2021-05","2021-06","2021-07","2021-08","2021-09","2021-10","2021-11","2021-12","2022-01","2022-02","2022-03","2022-04","2022-05","2022-06","2022-07","2022-08","2022-09","2022-10","2022-11","2022-12","2023-01","2023-02","2023-03","2023-04","2023-05","2023-06","2023-07","2023-08","2023-09","2023-10","2023-11","2023-12","2024-01","2024-02","2024-03","2024-04","2024-05","2024-06","2024-07","2024-08","2024-09","2024-10","2024-11","2024-12","2025-01","2025-02","2025-03","2025-04","2025-05","2025-06","2025-07","2025-08","2025-09","2025-10","2025-11","2025-12","2026-01","2026-02","2026-03","2026-04","2026-05","2026-06","2026-07","2026-08","2026-09","2026-10"],"SPY":[181.517,188.204,192.019,195.455,203.135,203.388,205.407,208.306,209.634,213.943,214.567,218.891,224.049,230.897,233.697,246.868,237.892,231.371,232.567,238.22,239.59,248.466,256.397,257.922,240.098,244.552,223.02,240.876,248.684,253.185,263.529,246.723,263.892,267.881,263.396,268.521,274.457,284.392,292.655,292.537,269.378,235.74,265.675,278.334,283.27,299.952,320.888,308.872,301.171,333.932,346.303,342.774,352.305,368.3,387.787,390.333,399.087,408.83,420.996,401.376,429.538,426.086,445.792,422.28,409.816,425.221,387.9,388.775,356.717,389.566,373.671,339.126,366.689,387.074,364.768,387.707,377.959,391.973,398.234,400.073,425.997,439.942,432.792,412.263,403.313,440.153,460.248,467.579,491.98,508.069,487.584,512.245,530.318,536.739,549.28,560.818,555.813,588.958,574.788,590.225,582.732,550.263,545.492,579.773,609.565,623.605,636.401,659.07,674.78,676.096,676.635,686.607,680.673,647.062,715.038,752.667,744.92,745.18,765.15,762.63,755.72],"QQQ":[109.327,109.804,111.047,116.755,121.863,124.333,127.724,132.701,129.626,134.89,137.687,137.281,143.604,146.436,147.319,160.22,158.148,151.698,152.465,161.114,162.959,167.516,177.2,176.701,161.512,161.084,147.133,160.391,165.188,171.671,181.112,166.215,178.831,183.006,179.53,181.178,189.114,196.81,204.458,210.671,197.909,183.49,210.965,224.891,239.029,256.59,284.673,268.222,260.055,289.248,303.429,304.222,303.816,309.031,327.295,323.363,343.612,353.443,368.354,347.419,374.741,382.224,386.628,352.81,337.018,352.75,304.791,299.955,273.235,307.531,291.748,261.011,271.451,286.5,260.676,288.42,287.382,314.663,316.261,341.194,362.702,376.703,371.117,352.264,344.988,382.312,403.672,411.015,432.731,438.248,419.08,444.861,473.644,465.696,470.836,483.18,479.002,504.633,506.924,517.891,503.89,465.664,472.168,515.505,548.424,561.716,567.075,597.562,626.128,616.354,612.225,619.759,605.229,575.946,666.313,736.732,735.633,687.274,716.014,739.77,690.49],"GLD":[121.94,111.75,109.61,115.55,119.23,118.72,120.77,120.62,118.02,120.75,125.82,121.58,120.67,121.1,123.65,127.65,125.0,125.79,124.59,123.1,118.65,115.99,113.51,112.76,115.15,115.54,121.25,124.75,123.99,122.01,121.2,123.33,133.2,133.21,143.75,138.87,142.43,137.86,142.9,149.33,148.38,148.05,158.8,162.91,167.37,185.43,184.83,177.12,176.2,166.67,178.36,172.61,161.81,159.96,165.66,178.38,165.63,169.82,169.69,164.22,166.65,165.5,170.96,168.09,178.38,180.65,176.91,171.14,168.46,164.1,159.27,154.67,151.91,164.81,169.64,179.41,169.78,183.22,184.8,182.32,178.27,182.35,180.02,171.45,184.09,188.75,191.17,188.45,189.31,205.72,211.87,215.3,215.01,226.55,231.29,243.06,253.51,245.59,242.13,258.56,263.27,288.14,303.77,303.6,304.83,302.96,318.07,355.47,368.12,387.88,396.31,444.95,483.75,430.29,423.66,417.12,368.38,371.54,408.42,380.84,355.78],"BTC":[701.0,745.7,963.7,970.4,1180.0,1071.8,1347.9,2286.4,2480.8,2875.3,4703.4,4338.7,6468.4,10233.6,14156.4,10221.1,10397.9,6973.5,9240.5,7494.2,6404.0,7780.4,7037.6,6625.6,6317.6,4017.3,3742.7,3457.8,3854.8,4105.4,5350.7,8574.5,10817.2,10085.6,9630.7,8293.9,9199.6,7569.6,7193.6,9350.5,8599.5,6438.6,8658.6,9461.1,9138.0,11323.5,11680.8,10784.5,13781.0,19625.8,29001.7,33114.4,45137.8,58918.8,57750.2,37332.9,35040.8,41626.2,47166.7,43790.9,61319.0,57005.4,46306.4,38483.1,43193.2,45538.7,37714.9,31792.3,19784.7,23336.9,20049.8,19431.8,20495.8,17168.6,16547.5,23139.3,23147.4,28478.5,29268.8,27219.7,30477.3,29230.1,25931.5,26967.9,34667.8,37712.7,42265.2,42582.6,61198.4,71333.6,60636.9,67491.4,62678.3,64619.2,58969.9,63329.5,70215.2,96449.1,93429.2,102405.0,84373.0,82548.9,94207.3,104638.1,107135.3,115758.2,108236.7,114056.1,109556.2,90394.3,87508.8,78621.1,66995.9,68233.3,76304.3,73579.7,58558.9,62813.7,78548.6,83553.9,77434.8],"KOSPI":[2008.19,1983.48,2026.46,2067.57,2091.64,2160.23,2205.44,2347.38,2391.79,2402.71,2363.19,2394.47,2523.43,2476.37,2467.49,2566.46,2427.36,2445.85,2515.38,2423.01,2326.13,2295.26,2322.88,2343.07,2029.69,2096.86,2041.04,2204.85,2195.44,2140.67,2203.59,2041.74,2130.62,2024.55,1967.79,2063.05,2083.48,2087.96,2197.67,2119.01,1987.01,1754.64,1947.56,2029.6,2108.33,2249.37,2326.17,2327.89,2267.15,2591.34,2873.47,2976.21,3012.95,3061.42,3147.86,3203.92,3296.68,3202.32,3199.27,3068.82,2970.68,2839.01,2977.65,2663.34,2699.18,2757.65,2695.05,2685.9,2332.64,2451.5,2472.05,2155.49,2293.61,2472.53,2236.4,2425.08,2412.85,2476.86,2501.53,2577.12,2564.28,2632.58,2556.27,2465.07,2277.99,2535.29,2655.28,2497.09,2642.36,2746.63,2692.06,2636.52,2797.82,2770.69,2674.31,2593.27,2556.15,2455.91,2399.49,2517.37,2532.78,2481.12,2556.61,2697.67,3071.7,3245.44,3186.01,3424.6,4107.5,3926.59,4214.17,5224.36,6244.13,5052.46,6598.87,8476.15,8476.48,6595.45,6820.02,6838.04,5730.74],"IEF":[86.572,82.913,82.815,82.996,83.597,83.664,84.592,85.291,84.857,85.175,86.416,85.17,85.009,84.772,84.929,83.103,82.327,83.279,82.216,83.027,83.19,82.751,83.59,82.583,82.333,83.428,85.768,86.327,85.874,88.154,87.697,90.37,91.47,91.505,95.121,93.993,94.169,93.522,92.654,95.865,98.705,102.379,102.661,102.997,103.041,103.921,102.913,103.251,101.825,102.17,101.926,100.813,98.43,96.082,97.044,97.456,98.453,100.412,100.016,98.419,97.983,99.053,98.534,96.452,96.159,92.254,88.353,88.899,88.132,90.742,87.245,83.114,81.905,84.864,83.601,86.595,83.763,86.879,87.587,86.327,85.244,84.688,84.069,81.431,79.861,83.498,86.648,86.711,84.905,85.527,82.851,84.342,85.368,87.842,89.024,90.255,87.197,88.088,86.098,86.629,89.054,89.359,90.303,89.183,90.612,90.074,91.558,92.155,92.81,93.727,93.014,92.801,95.093,92.887,92.747,92.729,92.962,91.671,91.778,88.701,91.449],"FX":[1146.7,1167.86,1206.26,1169.21,1133.94,1117.02,1135.64,1123.9,1146.14,1124.05,1123.33,1145.94,1123.45,1080.66,1066.38,1072.54,1079.39,1059.9,1067.6,1075.03,1120.54,1116.67,1115.45,1109.16,1137.7,1117.02,1116.3,1109.0,1115.1,1135.9,1158.79,1188.38,1155.51,1180.65,1207.16,1201.91,1163.7,1181.57,1156.35,1187.12,1200.1,1222.7,1210.79,1230.27,1198.49,1189.56,1179.59,1167.86,1129.52,1104.33,1086.42,1117.43,1123.37,1132.32,1106.63,1112.85,1130.51,1150.63,1165.51,1187.43,1174.38,1190.74,1189.89,1207.71,1197.59,1210.44,1263.38,1236.17,1301.73,1302.87,1350.19,1430.17,1421.65,1325.37,1260.91,1231.5,1318.35,1296.5,1337.32,1319.79,1323.07,1272.39,1323.03,1351.93,1348.07,1288.36,1293.53,1326.62,1333.38,1345.29,1374.64,1375.62,1380.28,1383.5,1336.57,1309.3,1378.57,1399.86,1467.39,1441.66,1449.86,1469.41,1431.16,1381.98,1363.59,1392.52,1386.97,1399.33,1424.02,1466.13,1437.91,1449.7,1432.32,1516.13,1487.38,1505.96,1541.73,1420.6,1377.11,1350.5,1324.52],"IRX":[0.295,0.468,0.48,0.5,0.523,0.738,0.78,0.95,0.993,1.053,0.978,1.028,1.123,1.238,1.355,1.43,1.618,1.67,1.763,1.87,1.88,1.985,2.055,2.15,2.278,2.308,2.3,2.34,2.383,2.328,2.368,2.293,2.035,2.03,1.933,1.77,1.498,1.54,1.505,1.51,1.23,0.03,0.09,0.128,0.135,0.083,0.095,0.085,0.083,0.075,0.065,0.048,0.035,0.013,0.003,0.008,0.04,0.04,0.04,0.028,0.048,0.048,0.033,0.173,0.288,0.493,0.808,1.03,1.6,2.298,2.86,3.18,3.975,4.253,4.26,4.57,4.71,4.585,4.923,5.248,5.153,5.248,5.298,5.3,5.32,5.238,5.18,5.188,5.223,5.203,5.245,5.245,5.213,5.135,4.968,4.498,4.432,4.373,4.208,4.188,4.193,4.193,4.19,4.232,4.19,4.235,4.043,3.845,3.718,3.697,3.547,3.572,3.578,3.6,3.585,3.588,3.732,3.682,3.732,4.03,3.973]};
+/* ---------- math core (pure) ---------- */
+const LA={
+  dot:(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s},
+  mv:(M,v)=>M.map(r=>LA.dot(r,v)),
+  quad:(M,v)=>LA.dot(v,LA.mv(M,v)),
+  chol(M){const n=M.length,L=M.map(()=>Array(n).fill(0));
+    for(let i=0;i<n;i++)for(let j=0;j<=i;j++){let s=M[i][j];for(let k=0;k<j;k++)s-=L[i][k]*L[j][k];
+      if(i===j){if(s<=1e-12)return null;L[i][i]=Math.sqrt(s)}else L[i][j]=s/L[j][j]}return L},
+  inv(M){const n=M.length,A=M.map((r,i)=>[...r,...Array.from({length:n},(_,j)=>+(i===j))]);
+    for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];
+      const d=A[c][c];for(let j=0;j<2*n;j++)A[c][j]/=d;
+      for(let r=0;r<n;r++)if(r!==c){const f=A[r][c];if(f)for(let j=0;j<2*n;j++)A[r][j]-=f*A[c][j]}}
+    return A.map(r=>r.slice(n))},
+  maxEig(M){let v=M.map(()=>1),l=0;for(let k=0;k<60;k++){const w=LA.mv(M,v);l=Math.hypot(...w);v=w.map(x=>x/l)}return l}
+};
+function projCapped(v,u){ // Euclidean projection onto {0<=w<=u, sum w = 1}
+  let lo=Math.min(...v)-1,hi=Math.max(...v);
+  const s=t=>v.reduce((a,x,i)=>a+Math.min(Math.max(x-t,0),u[i]),0);
+  for(let k=0;k<80;k++){const m=(lo+hi)/2;if(s(m)>1)lo=m;else hi=m}
+  const t=(lo+hi)/2;return v.map((x,i)=>Math.min(Math.max(x-t,0),u[i]))}
+function solveQP(S,mu,lam,w0,L,u){let w=w0.slice(),y=w.slice(),t=1;
+  for(let k=0;k<800;k++){const g=LA.mv(S,y).map((x,i)=>x-lam*mu[i]);
+    const wn=projCapped(y.map((x,i)=>x-g[i]/L),u);const tn=(1+Math.sqrt(1+4*t*t))/2;
+    let d=0;y=wn.map((x,i)=>{d=Math.max(d,Math.abs(x-w[i]));return x+((t-1)/tn)*(x-w[i])});
+    w=wn;t=tn;if(d<1e-11&&k>5)break}
+  return w}
+function stats(w,mu,S,rf){const m=LA.dot(w,mu),v=Math.sqrt(Math.max(LA.quad(S,w),0));return{w,m,v,sh:(m-rf)/v}}
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function solve(mu,sd,Rb,stress,rf,u){
+  const n=mu.length;
+  const R=Rb.map((r,i)=>r.map((x,j)=>i===j?1:(1-stress)*x+stress*0.9));
+  const S=R.map((r,i)=>r.map((x,j)=>x*sd[i]*sd[j]));
+  if(!LA.chol(S))return{ok:false};
+  const L=LA.maxEig(S)*1.02,lams=[];for(let k=0;k<90;k++)lams.push(Math.pow(10,-4+5.5*k/89));
+  let w=projCapped(Array(n).fill(1/n),u);
+  const minv=stats(solveQP(S,mu,0,w,L,u),mu,S,rf);
+  w=minv.w;const pos=[];for(const l of lams){w=solveQP(S,mu,l,w,L,u);pos.push({...stats(w,mu,S,rf),lam:l,eff:true})}
+  w=minv.w;const neg=[];for(const l of lams){w=solveQP(S,mu,-l,w,L,u);neg.push({...stats(w,mu,S,rf),lam:-l,eff:false})}
+  const front=[...neg.reverse(),{...minv,lam:0,eff:true},...pos];
+  const effPts=[{...minv,lam:0},...pos];let k=0;effPts.forEach((p,i)=>{if(p.sh>effPts[k].sh)k=i});
+  let a=effPts[Math.max(0,k-1)].lam,b=effPts[Math.min(effPts.length-1,k+1)].lam;const g=(Math.sqrt(5)-1)/2;
+  let ws=effPts[k].w;const f=l=>{ws=solveQP(S,mu,l,ws,L,u);return stats(ws,mu,S,rf)};
+  let c=b-g*(b-a),d=a+g*(b-a),fc=f(c),fd=f(d);
+  for(let it=0;it<40;it++){if(fc.sh>fd.sh){b=d;d=c;fd=fc;c=b-g*(b-a);fc=f(c)}else{a=c;c=d;fc=fd;d=a+g*(b-a);fd=f(d)}}
+  let best=fc.sh>fd.sh?fc:fd;if(effPts[k].sh>best.sh)best=effPts[k];
+  const tan=best.sh>0?best:null;
+  const r=rng(7),cloud=[];
+  for(let q=0;q<2500;q++){const d1=mu.map(()=>-Math.log(r()+1e-12)),s1=d1.reduce((p,x)=>p+x,0),wq=d1.map(x=>x/s1);
+    cloud.push([Math.sqrt(LA.quad(S,wq)),LA.dot(wq,mu)])}
+  return{ok:true,S,front,minv,tan,cloud};
+}
+function riskParity(S){const n=S.length,b=1/n;let y=Array(n).fill(1/Math.sqrt(LA.quad(S,Array(n).fill(1))));
+  for(let it=0;it<1000;it++){let md=0;for(let i=0;i<n;i++){let s=0;for(let j=0;j<n;j++)if(j!==i)s+=S[i][j]*y[j];
+    const yi=(-s+Math.sqrt(s*s+4*S[i][i]*b))/(2*S[i][i]);md=Math.max(md,Math.abs(yi-y[i]));y[i]=yi}if(md<1e-13)break}
+  const t=y.reduce((a,c)=>a+c,0);return y.map(x=>x/t)}
+function maxSharpeQuick(S,mu,rf,u){const n=mu.length,L=LA.maxEig(S)*1.02;let w=projCapped(Array(n).fill(1/n),u),best=null,bl=0;const pts=[];
+  for(let k=0;k<40;k++){const l=Math.pow(10,-4+5.5*k/39);w=solveQP(S,mu,l,w,L,u);const p=stats(w,mu,S,rf);pts.push([l,p]);if(!best||p.sh>best.sh){best=p;bl=k}}
+  let a=pts[Math.max(0,bl-1)][0],b=pts[Math.min(39,bl+1)][0];const g=(Math.sqrt(5)-1)/2;let ws=best.w;const f=l=>{ws=solveQP(S,mu,l,ws,L,u);return stats(ws,mu,S,rf)};
+  let c=b-g*(b-a),d=a+g*(b-a),fc=f(c),fd=f(d);for(let it=0;it<30;it++){if(fc.sh>fd.sh){b=d;d=c;fd=fc;c=b-g*(b-a);fc=f(c)}else{a=c;c=d;fc=fd;d=a+g*(b-a);fd=f(d)}}
+  for(const p of [fc,fd])if(p.sh>best.sh)best=p;return best}
+function riskShares(w,S){const Sw=LA.mv(S,w),v=LA.dot(w,Sw);return w.map((x,i)=>x*Sw[i]/v)}
+const mean=a=>a.reduce((p,x)=>p+x,0)/a.length;
+function sdev(a){const m=mean(a);return Math.sqrt(a.reduce((p,x)=>p+(x-m)**2,0)/(a.length-1))}
+function corr(a,b){const ma=mean(a),mb=mean(b);let s=0,sa=0,sb=0;for(let i=0;i<a.length;i++){s+=(a[i]-ma)*(b[i]-mb);sa+=(a[i]-ma)**2;sb+=(b[i]-mb)**2}return s/Math.sqrt(sa*sb)}
+function growth(rets){let v=1,pk=1,dd=0;const out=[1];for(const r of rets){v*=1+r;out.push(v);pk=Math.max(pk,v);dd=Math.min(dd,v/pk-1)}return{path:out,dd}}
+
+/* ---------- assets & market stats ---------- */
+const ASSETS=[
+  {key:'SPY',name:'S&P 500',cls:'SPY ETF · 배당 재투자',usd:true,col:'#257de0',colD:'#338ced'},
+  {key:'QQQ',name:'나스닥 100',cls:'QQQ ETF · 배당 재투자',usd:true,col:'#f47230',colD:'#e76624'},
+  {key:'GLD',name:'금',cls:'GLD ETF',usd:true,col:'#00b894',colD:'#00a888'},
+  {key:'BTC',name:'비트코인',cls:'BTC-USD',usd:true,col:'#f2a600',colD:'#d28e05'},
+  {key:'KOSPI',name:'코스피',cls:'^KS11 · 가격지수',usd:false,col:'#ee7fac',colD:'#e24d8b'},
+  {key:'IEF',name:'미국채 10년',cls:'IEF(7–10년) ETF · 이자 재투자',usd:true,col:'#008a17',colD:'#0aac23'},
+];
+function marketStats(base,win){
+  const N=DATA.months.length,st=N-1-win,fx=DATA.FX;
+  const price=a=>DATA[a.key].map((p,i)=>base==='KRW'?(a.usd?p*fx[i]:p):(a.usd?p:p/fx[i]));
+  const rets=ASSETS.map(a=>{const p=price(a);const r=[];for(let i=st+1;i<N;i++)r.push(p[i]/p[i-1]-1);return r});
+  const mu=rets.map(r=>mean(r)*12),sd=rets.map(r=>sdev(r)*Math.sqrt(12));
+  const cagr=ASSETS.map(a=>{const p=price(a);return Math.pow(p[N-1]/p[st],12/win)-1});
+  const dd=rets.map(r=>growth(r).dd);
+  const R=rets.map(a=>rets.map(b=>corr(a,b)));
+  const irx=mean(DATA.IRX.slice(st+1))/100;
+  return{rets,mu,sd,cagr,dd,R,irx,months:DATA.months.slice(st),from:DATA.months[st],to:DATA.months[N-1]};
+}
+
+/* ---------- state ---------- */
+// 무위험 수익률: 기준 통화의 단기 금리
+const RF={KRW:{v:3.39,src:'CD 91일물, 2026-11-23'},USD:{v:4.15,src:'미 3개월 국채, 2026-11-25 종가'}};
+const DELTA=2.5,TAU=0.05;
+const MODE_LABEL={hist:'과거 평균',bl:'블랙-리터만',custom:'직접 입력'};
+const st={base:'KRW',muMode:'hist',muWin:120,covWin:120,rf:RF.KRW.v,rfTouched:false,stress:0,sel:{kind:'rp'},
+  on:ASSETS.map(()=>true),cap:ASSETS.map(()=>100),mktW:[50,0,0,0,10,40],views:ASSETS.map(()=>null),conf:0.5,custom:null};
+let mk=null,mkMu=null,muFull=null,bl=null,model=null,idx=[],geo=null,hover=null,btGeo=null;
+function blackLitterman(S,rf){
+  const tot=st.mktW.reduce((a,b)=>a+Math.max(b,0),0)||1,wm=st.mktW.map(x=>Math.max(x,0)/tot);
+  const pi=LA.mv(S,wm).map(x=>DELTA*x);
+  const vi=st.views.map((v,i)=>v==null?-1:i).filter(i=>i>=0);let post=pi.slice();
+  if(vi.length){const c=Math.min(Math.max(st.conf,.01),.99),A=LA.inv(S.map(r=>r.map(x=>x*TAU))),b=LA.mv(A,pi);
+    for(const i of vi){const om=TAU*S[i][i]*(1-c)/c;A[i][i]+=1/om;b[i]+=(st.views[i]/100-rf)/om}
+    post=LA.mv(LA.inv(A),b)}
+  return{wm,pi:pi.map(x=>x+rf),post:post.map(x=>x+rf)};
+}
+
+/* ---------- helpers ---------- */
+const $=id=>document.getElementById(id);
+const pct=(x,d=1)=>(x*100).toFixed(d)+'%';
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const acol=i=>isDark()?ASSETS[i].colD:ASSETS[i].col;
+const ym=s=>{const [y,m]=s.split('-');return `${y}년 ${+m}월`};
+function niceTicks(lo,hi,count){const span=hi-lo,s0=span/count,mag=Math.pow(10,Math.floor(Math.log10(s0))),f=s0/mag;
+  const step=(f<1.5?1:f<3?2:f<7?5:10)*mag,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-12;v+=step)out.push(+v.toFixed(10));return out}
+
+/* ---------- compute ---------- */
+function recompute(){
+  mk=marketStats(st.base,st.covWin);mkMu=marketStats(st.base,st.muWin);
+  if(!st.rfTouched){st.rf=RF[st.base].v;$('rf').value=st.rf}
+  $('rfOut').textContent=st.rf.toFixed(2)+'%';
+  $('rfSrc').textContent=st.rfTouched?'(직접 설정)':`(${RF[st.base].src})`;
+  bl=blackLitterman(mk.R.map((r,i)=>r.map((x,j)=>x*mk.sd[i]*mk.sd[j])),st.rf/100);
+  if(!st.custom)st.custom=mkMu.mu.map(x=>Math.round(x*1000)/10);
+  muFull=st.muMode==='bl'?bl.post:st.muMode==='custom'?st.custom.map(x=>x/100):mkMu.mu;
+  $('muWinCtl').hidden=st.muMode!=='hist';$('blCard').hidden=st.muMode!=='bl';
+  idx=ASSETS.map((a,i)=>st.on[i]?i:-1).filter(i=>i>=0);
+  const warn=$('warn');
+  const u=idx.map(i=>st.cap[i]/100);
+  if(idx.length<2){model=null;warn.hidden=false;warn.textContent='프런티어를 그리려면 자산을 두 개 이상 선택하세요.';render();return}
+  if(u.reduce((a,b)=>a+b,0)<1-1e-9){model=null;warn.hidden=false;warn.textContent='선택한 자산의 최대 비중 합계가 100%보다 작아서 포트폴리오를 만들 수 없습니다. 상한을 높여 주세요.';render();return}
+  warn.hidden=true;
+  const t0=performance.now();
+  const mu=idx.map(i=>muFull[i]),sd=idx.map(i=>mk.sd[i]),Rb=idx.map(i=>idx.map(j=>mk.R[i][j]));
+  const res=solve(mu,sd,Rb,st.stress,st.rf/100,u);
+  const ms=performance.now()-t0;
+  if(!res.ok){model=null;warn.hidden=false;warn.textContent='공분산 행렬이 양정치가 아닙니다.';render();return}
+  const rf=st.rf/100,S=res.S;
+  const rp=stats(riskParity(S),mu,S,rf);
+  const muH=idx.map(i=>mkMu.mu[i]),muB=idx.map(i=>bl.post[i]);
+  const tH=st.muMode==='hist'?res.tan:maxSharpeQuick(S,muH,rf,u),tB=st.muMode==='bl'?res.tan:maxSharpeQuick(S,muB,rf,u);
+  const hasViews=st.views.some(v=>v!=null);
+  const comp=[{label:'리스크 패리티',w:rp.w,main:true},
+    {label:`최대 샤프 · 과거 평균 ${st.muWin/12}년`,w:(tH||res.minv).w},
+    {label:hasViews?'최대 샤프 · 블랙-리터만(60/40 + 전망)':'최대 샤프 · 블랙-리터만(전망 없음 = 기준 비중)',w:(tB||res.minv).w}];
+  if(hasViews){const wm=idx.map(i=>bl.wm[i]),t=wm.reduce((a,b)=>a+b,0)||1;comp.push({label:'60/40 기준 비중',w:wm.map(x=>x/t)})}
+  model={...res,mu,sd,u,ms:performance.now()-t0,rp,comp};render();
+}
+
+/* ---------- selection ---------- */
+function resolveSel(){
+  if(!model)return null;const s=st.sel,rf=st.rf/100;
+  if(s.kind==='rp')return{...model.rp,label:'리스크 패리티'};
+  if(s.kind==='min')return{...model.minv,label:'최소 분산'};
+  if(s.kind==='asset'){const k=idx.indexOf(s.i);if(k>=0){const w=idx.map((_,j)=>+(j===k));return{...stats(w,model.mu,model.S,rf),label:ASSETS[s.i].name+' 단독'}}}
+  if(s.kind==='pt'){const eff=model.front.filter(p=>p.eff);let best=eff[0];for(const p of eff)if(Math.abs(p.v-s.v)<Math.abs(best.v-s.v))best=p;return{...best,label:'프런티어 · 변동성 '+pct(best.v)}}
+  if(model.tan)return{...model.tan,label:'최대 샤프'};
+  return{...model.minv,label:'최소 분산',fallback:true};
+}
+function portRets(w){const T=mk.rets[0].length,out=[];for(let t=0;t<T;t++){let r=0;idx.forEach((ai,k)=>r+=w[k]*mk.rets[ai][t]);out.push(r)}return out}
+
+/* ---------- render ---------- */
+function render(){renderPerf();renderAnswer();drawChart();renderPanel();renderTable();renderData();drawBT()}
+function renderPerf(){
+  if(!model){$('perf').textContent='유효한 입력을 기다리는 중';return}
+  $('perf').innerHTML=`<b>${model.ms.toFixed(0)} ms</b>에 계산 완료 · 경계 포트폴리오 ${model.front.length}개 · 무작위 포트폴리오 ${model.cloud.length.toLocaleString('ko-KR')}개 · 데이터 ${ym(mk.from)} ~ ${ym(mk.to)} 월말`;
+}
+function renderAnswer(){
+  const rp=model&&model.rp;
+  if(!rp){$('ansVol').textContent='계산 불가';$('ansSub').textContent='';$('ansStack').innerHTML='';$('ansLegend').innerHTML='';$('cmpTable').innerHTML='';return}
+  $('ansVol').textContent=`변동성 ${pct(rp.v)}`;
+  $('ansSub').textContent=`${idx.length}개 자산이 전체 위험을 ${pct(1/idx.length)}씩 나눠 부담 · ${st.base==='KRW'?'원화':'달러'} 기준 · 공분산 ${st.covWin/12}년`;
+  const order=idx.map((ai,k)=>({ai,w:rp.w[k]})).sort((a,b)=>b.w-a.w);
+  $('ansStack').innerHTML=order.filter(o=>o.w>=0.0005).map(o=>`<i style="flex:${o.w};background:${acol(o.ai)}" title="${ASSETS[o.ai].name} ${pct(o.w)}"></i>`).join('');
+  $('ansLegend').innerHTML=order.map(o=>`<span><i style="background:${acol(o.ai)}"></i>${ASSETS[o.ai].name} <b>${pct(o.w)}</b></span>`).join('');
+  const short=['S&P','나스닥','금','BTC','코스피','미국채'];
+  $('cmpTable').innerHTML='<thead><tr><th>방식</th>'+short.map(s=>`<th>${s}</th>`).join('')+'<th>변동성</th><th>기간 연복리</th><th>최대 낙폭</th></tr></thead><tbody>'+
+    model.comp.map(c=>{const T=mk.rets[0].length,g=growth(portRets(c.w));
+      return`<tr${c.main?' class="main"':''}><td>${c.label}</td>`+ASSETS.map((a,i)=>{const k=idx.indexOf(i);return`<td>${k<0?'–':pct(c.w[k],0)}</td>`}).join('')+
+      `<td>${pct(Math.sqrt(LA.quad(model.S,c.w)))}</td><td>${pct(Math.pow(g.path[T],12/T)-1)}</td><td>${pct(g.dd)}</td></tr>`}).join('')+'</tbody>';
+}
+function drawChart(){
+  const box=$('chart'),W=box.clientWidth,H=box.clientHeight,svg=$('svg'),cv=$('cloud'),ctx=cv.getContext('2d'),dpr=window.devicePixelRatio||1;
+  cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  if(!model){svg.innerHTML='';geo=null;return}
+  const rf=st.rf/100,m=model,narrow=W<520;
+  const pad={l:narrow?44:54,r:narrow?14:22,t:14,b:44};
+  const xMax=Math.max(...m.sd)*1.1;
+  const ys=[rf,...m.mu,...m.front.map(p=>p.m)];
+  let yLo=Math.min(0,...ys),yHi=Math.max(...ys);const yp=(yHi-yLo)*0.06;yHi+=yp;if(yLo<0)yLo-=yp;
+  const X=v=>pad.l+(v/xMax)*(W-pad.l-pad.r),Y=r=>pad.t+(1-(r-yLo)/(yHi-yLo))*(H-pad.t-pad.b);
+  ctx.fillStyle=cssv('--cloud');ctx.globalAlpha=.32;
+  for(const [v,r] of m.cloud){ctx.beginPath();ctx.arc(X(v),Y(r),1.6,0,7);ctx.fill()}
+  ctx.globalAlpha=1;
+  const xt=niceTicks(0,xMax,narrow?4:7),yt=niceTicks(yLo,yHi,6);
+  let h=`<defs><clipPath id="pc"><rect x="${pad.l}" y="${pad.t}" width="${W-pad.l-pad.r}" height="${H-pad.t-pad.b}"/></clipPath></defs>`;
+  for(const t of yt)h+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pad.l-8}" y="${Y(t)+4}" text-anchor="end">${(t*100).toFixed(0)}%</text>`;
+  for(const t of xt)h+=`<text x="${X(t)}" y="${H-pad.b+18}" text-anchor="middle">${(t*100).toFixed(0)}%</text>`;
+  h+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${H-pad.b}" y2="${H-pad.b}" stroke="var(--axis)"/>`;
+  h+=`<text x="${(pad.l+W-pad.r)/2}" y="${H-6}" text-anchor="middle">변동성 (연율화 σ)</text>`;
+  h+=`<text transform="translate(12 ${(pad.t+H-pad.b)/2}) rotate(-90)" text-anchor="middle">기대수익률 (연)</text>`;
+  h+=`<g clip-path="url(#pc)">`;
+  if(m.tan){const s=(m.tan.m-rf)/m.tan.v;h+=`<line x1="${X(0)}" y1="${Y(rf)}" x2="${X(xMax)}" y2="${Y(rf+s*xMax)}" stroke="var(--s2)" stroke-width="2" stroke-dasharray="6 5"/>`}
+  const path=pts=>pts.map((p,i)=>(i?'L':'M')+X(p.v).toFixed(1)+' '+Y(p.m).toFixed(1)).join('');
+  const firstEff=m.front.find(q=>q.eff);
+  h+=`<path d="${path(m.front.filter(p=>!p.eff||p===firstEff))}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-dasharray="2 4" opacity=".7"/>`;
+  h+=`<path d="${path(m.front.filter(p=>p.eff))}" fill="none" stroke="var(--s1)" stroke-width="2.5" stroke-linecap="round"/>`;
+  h+=`</g>`;
+  h+=`<circle cx="${X(0)}" cy="${Y(rf)}" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/><text x="${X(0)+8}" y="${Y(rf)+14}">무위험</text>`;
+  const apts=[];
+  idx.forEach((ai,k)=>{const x=X(m.sd[k]),y=Y(m.mu[k]);apts.push({x,y,ai,k});
+    const right=x<W-90;h+=`<circle cx="${x}" cy="${y}" r="4.5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/><text class="alab" x="${right?x+9:x-9}" y="${y+4}" text-anchor="${right?'start':'end'}">${ASSETS[ai].name}</text>`});
+  const mv={x:X(m.minv.v),y:Y(m.minv.m)};
+  h+=`<circle cx="${mv.x}" cy="${mv.y}" r="6" fill="var(--surface)" stroke="var(--s1)" stroke-width="2.5"/>`;
+  let tp=null;if(m.tan){tp={x:X(m.tan.v),y:Y(m.tan.m)};h+=`<rect x="${tp.x-6}" y="${tp.y-6}" width="12" height="12" transform="rotate(45 ${tp.x} ${tp.y})" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>`}
+  const rpp={x:X(m.rp.v),y:Y(m.rp.m)};h+=`<rect x="${rpp.x-5}" y="${rpp.y-5}" width="10" height="10" rx="1" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>`;
+  const sel=resolveSel();if(sel)h+=`<circle cx="${X(sel.v)}" cy="${Y(sel.m)}" r="11" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
+  if(hover&&hover.kind==='pt')h+=`<line x1="${hover.x}" x2="${hover.x}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--axis)" stroke-dasharray="3 3"/><circle cx="${hover.x}" cy="${hover.y}" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>`;
+  svg.innerHTML=h;
+  geo={apts,mv,tp,rpp,fpts:m.front.filter(p=>p.eff).map(p=>({x:X(p.v),y:Y(p.m),p})),W,H};
+}
+function renderPanel(){
+  const sel=resolveSel(),body=$('wbody');
+  $('goRp').setAttribute('aria-pressed',String(st.sel.kind==='rp'));$('goTan').setAttribute('aria-pressed',String(st.sel.kind==='tan'));$('goMin').setAttribute('aria-pressed',String(st.sel.kind==='min'));
+  if(!sel){$('selName').textContent='유효한 포트폴리오 없음';['tRet','tVol','tSh','tDD'].forEach(i=>$(i).textContent='–');body.innerHTML='';$('selNote').textContent='';return}
+  $('selName').textContent=sel.label;$('tRet').textContent=pct(sel.m);$('tVol').textContent=pct(sel.v);$('tSh').textContent=sel.sh.toFixed(2);
+  $('tDD').textContent=pct(growth(portRets(sel.w)).dd);
+  const rc=riskShares(sel.w,model.S),mx=Math.max(1e-9,...sel.w,...rc.map(Math.abs));
+  const hasNeg=rc.some(x=>x<-1e-6),z=hasNeg?30:0,sc=hasNeg?70:100;
+  const bar=x=>{const wpx=Math.abs(x)/mx*sc,left=x>=0?z:z-wpx,show=Math.abs(x)>=0.0005;
+    return`<div class="bar">${hasNeg?`<i class="z" style="left:${z}%"></i>`:''}${show?`<i class="f" style="left:${left}%;width:${Math.max(wpx,.6)}%;background:${x>=0?'var(--pos)':'var(--neg)'}"></i>`:''}<span class="t" style="${x>=0?`left:${Math.min(left+wpx,70)}%;margin-left:4px`:`right:${100-left}%;margin-right:4px`}">${show?pct(x,1):'0%'}</span></div>`};
+  body.innerHTML=idx.map((ai,k)=>`<tr><td class="n">${ASSETS[ai].name}</td><td class="b">${bar(sel.w[k])}</td><td class="b">${bar(rc[k])}</td></tr>`).join('');
+  let note='';
+  if(sel.fallback)note='무위험 수익률을 넘는 포트폴리오가 없어 최대 샤프점이 없습니다. 최소 분산 포트폴리오를 대신 보여 줍니다.';
+  else if(st.sel.kind==='rp')note='여섯 자산이 포트폴리오 위험을 똑같이 나눠 지도록 비중을 맞춘 조합입니다. 기대수익률을 쓰지 않으므로 추정 오차에 강합니다. 자산별 최대 비중 상한은 적용되지 않습니다.';
+  else if(st.sel.kind==='tan')note='위험 한 단위당 수익이 가장 높은 조합입니다(공매도 없음). 주황 점선이 이 점을 지나는 자본시장선입니다.';
+  else if(st.sel.kind==='min')note='이 자산들로 만들 수 있는 가장 변동성이 낮은 조합입니다. 기대수익률은 고려하지 않습니다.';
+  else if(st.sel.kind==='asset')note='한 자산만 보유한 경우입니다. 같은 변동성의 프런티어 점과 비교하면 분산투자의 효과가 보입니다.';
+  else note='효율적 프런티어 위의 점입니다. 이 변동성에서 이보다 높은 기대수익을 내는 조합은 없습니다.';
+  $('selNote').textContent=note;
+}
+function renderTable(){
+  const t=$('ftable');if(!model){t.innerHTML='';return}
+  const eff=model.front.filter(p=>p.eff),rows=[];
+  for(let k=0;k<10;k++)rows.push(eff[Math.round(k*(eff.length-1)/9)]);
+  t.innerHTML='<thead><tr><th>변동성</th><th>기대수익</th><th>샤프</th><th>최대 보유 자산</th></tr></thead><tbody>'+rows.map(p=>{let b=0;p.w.forEach((x,i)=>{if(x>p.w[b])b=i});
+    return`<tr><td>${pct(p.v)}</td><td>${pct(p.m)}</td><td>${p.sh.toFixed(2)}</td><td>${ASSETS[idx[b]].name} ${pct(p.w[b],0)}</td></tr>`}).join('')+'</tbody>';
+}
+function buildTables(){
+  $('atable').innerHTML='<thead><tr><th>사용</th><th>자산</th><th id="muHead">기대수익</th><th>변동성</th><th>최대 낙폭</th><th>최대 비중 %</th></tr></thead><tbody>'+
+    ASSETS.map((x,i)=>`<tr><td><input type="checkbox" id="on${i}" checked aria-label="${x.name} 포함"></td><td><label for="on${i}">${x.name}</label><span class="cls">${x.cls}</span></td>
+    <td><span id="muT${i}"></span><input class="num" type="number" id="mu${i}" step="0.5" min="-50" max="200" aria-label="${x.name} 기대수익률(%)" hidden></td>
+    <td id="sdT${i}"></td><td id="ddT${i}"></td>
+    <td><input class="num" type="number" id="cap${i}" min="0" max="100" step="5" value="100" aria-label="${x.name} 최대 비중"></td></tr>`).join('')+'</tbody>';
+  $('bltable').innerHTML='<thead><tr><th>자산</th><th>기준 비중 %</th><th>균형 기대수익 Π</th><th>내 전망 %</th><th>반영 후 기대수익</th></tr></thead><tbody>'+
+    ASSETS.map((x,i)=>`<tr><td>${x.name}</td><td><input class="num" type="number" id="mw${i}" min="0" max="100" step="1" value="${st.mktW[i]}" aria-label="${x.name} 기준 비중"></td>
+    <td id="piT${i}"></td><td><input class="num" type="number" id="vw${i}" step="0.5" min="-50" max="200" placeholder="없음" aria-label="${x.name} 기대수익 전망(%)"></td><td id="postT${i}"></td></tr>`).join('')+'</tbody>';
+}
+function setIfIdle(el,v){if(document.activeElement!==el)el.value=v}
+function renderData(){
+  const cur=st.base==='KRW'?'원화 환산':'달러 환산';
+  const muDesc=st.muMode==='hist'?`최근 ${st.muWin/12}년 월평균 수익률×12`:st.muMode==='bl'?'블랙-리터만 균형 수익률에 내 전망을 반영한 값':'직접 입력한 값';
+  $('dataSub').textContent=`기대수익률은 ${muDesc}입니다. 변동성·상관계수·최대 낙폭은 ${ym(mk.from)}~${ym(mk.to)} ${st.covWin}개월 월간 수익률(${cur})로 계산합니다. 변동성은 월간 표준편차×√12입니다.`;
+  $('muHead').textContent=st.muMode==='custom'?'기대수익 % (입력)':'기대수익';
+  ASSETS.forEach((x,i)=>{
+    const t=$('muT'+i),inp=$('mu'+i);t.hidden=st.muMode==='custom';inp.hidden=st.muMode!=='custom';
+    t.textContent=pct(muFull[i]);setIfIdle(inp,st.custom[i]);
+    $('sdT'+i).textContent=pct(mk.sd[i]);$('ddT'+i).textContent=pct(mk.dd[i]);
+    $('on'+i).checked=st.on[i];setIfIdle($('cap'+i),st.cap[i]);
+    $('piT'+i).textContent=pct(bl.pi[i]);$('postT'+i).textContent=pct(bl.post[i]);
+    setIfIdle($('mw'+i),st.mktW[i]);setIfIdle($('vw'+i),st.views[i]==null?'':st.views[i]);
+  });
+  $('confOut').textContent=Math.round(st.conf*100)+'%';
+  $('ctTitle').textContent=`상관계수 (최근 ${st.covWin/12}년 월간 수익률, ${cur})`;
+  const short=['S&P','나스닥','금','BTC','코스피','미국채'];
+  $('ctable').innerHTML='<thead><tr><th></th>'+short.map(s=>`<th>${s}</th>`).join('')+'</tr></thead><tbody>'+
+    ASSETS.map((x,i)=>`<tr><th class="r">${short[i]}</th>`+ASSETS.map((y,j)=>{const c=mk.R[i][j];
+      const bg=i===j?'var(--mid)':`color-mix(in oklab, ${c>=0?'var(--pos)':'var(--neg)'} ${Math.round(Math.min(Math.abs(c),1)*62)}%, var(--mid))`;
+      return`<td><span style="background:${bg}" title="${x.name} · ${y.name}">${c.toFixed(2)}</span></td>`}).join('')+'</tr>').join('')+'</tbody>';
+  $('btPeriod').textContent=`${ym(mk.from)}~${ym(mk.to)}`;
+  $('foot').textContent=`데이터: Yahoo Finance 월간 수정종가(SPY, QQQ, GLD, BTC-USD, ^KS11, IEF), USD/KRW 환율(KRW=X). ${ym(DATA.months[0])}~${ym(DATA.months[DATA.months.length-1])} 월말 기준으로 수집했고, 2017년 9월 환율의 잘못된 값 하나는 일별 종가(1,145.94원)로 바로잡았습니다. 무위험 수익률 기본값: 원화 기준은 CD 91일물 3.39%(2026-11-23, 한국은행 ECOS·한국경제 데이터센터), 달러 기준은 미국 3개월 국채 4.15%(^IRX, 2026-11-25 종가). 블랙-리터만 기준 비중은 가정값입니다. 이 페이지는 학습용 분석이며 투자 권유가 아닙니다.`;
+}
+function drawBT(){
+  const box=$('bt'),svg=$('btsvg'),W=box.clientWidth,H=box.clientHeight;
+  const sel=resolveSel();if(!sel){svg.innerHTML='';btGeo=null;return}
+  const p1=growth(portRets(sel.w)).path,eq=growth(portRets(idx.map(()=>1/idx.length))).path;
+  const all=[...p1,...eq],lo=Math.min(...all),hi=Math.max(...all),narrow=W<520;
+  const pad={l:44,r:narrow?60:80,t:12,b:30};
+  const L=Math.log,ylo=L(Math.min(lo,1)*0.92),yhi=L(hi*1.08),n=p1.length;
+  const X=i=>pad.l+i/(n-1)*(W-pad.l-pad.r),Y=v=>pad.t+(1-(L(v)-ylo)/(yhi-ylo))*(H-pad.t-pad.b);
+  const cands=[0.5,0.75,1,1.5,2,3,5,7.5,10,15,20,30,50,75,100].filter(v=>L(v)>=ylo&&L(v)<=yhi);
+  let h='';for(const v of cands)h+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pad.l-8}" y="${Y(v)+4}" text-anchor="end">${v}×</text>`;
+  for(let i=0;i<n;i+=narrow?24:12){h+=`<text x="${X(i)}" y="${H-8}" text-anchor="middle">${mk.months[i].slice(0,4)}</text>`}
+  h+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--axis)"/>`;
+  const line=(p,c)=>`<path d="${p.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join('')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>`;
+  h+=line(eq,'var(--s2)')+line(p1,'var(--s1)');
+  const e1=Y(p1[n-1]),e2=Y(eq[n-1]);let l1=e1,l2=e2;if(Math.abs(l1-l2)<14){if(l1<l2){l1-=7;l2+=7}else{l1+=7;l2-=7}}
+  h+=`<circle cx="${X(n-1)}" cy="${e1}" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/><circle cx="${X(n-1)}" cy="${e2}" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>`;
+  h+=`<text x="${X(n-1)+8}" y="${l1+4}" style="fill:var(--ink)">${p1[n-1].toFixed(2)}×</text><text x="${X(n-1)+8}" y="${l2+4}" style="fill:var(--ink)">${eq[n-1].toFixed(2)}×</text>`;
+  if(btGeo&&btGeo.hi!=null){const i=btGeo.hi;h+=`<line x1="${X(i)}" x2="${X(i)}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--axis)" stroke-dasharray="3 3"/><circle cx="${X(i)}" cy="${Y(p1[i])}" r="4" fill="var(--s1)"/><circle cx="${X(i)}" cy="${Y(eq[i])}" r="4" fill="var(--s2)"/>`}
+  svg.innerHTML=h;
+  btGeo={...(btGeo||{}),X,n,p1,eq,pad,W};
+}
+
+/* ---------- controls ---------- */
+let raf=0;const schedule=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(recompute)};
+function segN(ids,on){ids.forEach(id=>$(id).setAttribute('aria-pressed',String(id===on)))}
+$('bKRW').onclick=()=>{st.base='KRW';st.rfTouched=false;segN(['bKRW','bUSD'],'bKRW');schedule()};
+$('bUSD').onclick=()=>{st.base='USD';st.rfTouched=false;segN(['bKRW','bUSD'],'bUSD');schedule()};
+$('w120').onclick=()=>{st.muWin=120;segN(['w120','w60'],'w120');schedule()};
+$('w60').onclick=()=>{st.muWin=60;segN(['w120','w60'],'w60');schedule()};
+[['c36',36],['c60',60],['c120',120]].forEach(([id,w])=>$(id).onclick=()=>{st.covWin=w;segN(['c36','c60','c120'],id);schedule()});
+const setMode=(m,id)=>{if(m==='custom'&&st.muMode!=='custom'&&muFull)st.custom=muFull.map(x=>Math.round(x*1000)/10);st.muMode=m;segN(['mHist','mBL','mCus'],id);schedule()};
+$('mHist').onclick=()=>setMode('hist','mHist');$('mBL').onclick=()=>setMode('bl','mBL');$('mCus').onclick=()=>setMode('custom','mCus');
+$('goRp').onclick=()=>{st.sel={kind:'rp'};render()};
+$('goTan').onclick=()=>{st.sel={kind:'tan'};render()};
+$('goMin').onclick=()=>{st.sel={kind:'min'};render()};
+$('capBtc').onclick=()=>{st.cap[3]=5;schedule()};
+$('capOff').onclick=()=>{st.cap=ASSETS.map(()=>100);schedule()};
+document.addEventListener('input',e=>{const id=e.target.id,raw=e.target.value,v=parseFloat(raw);let m;
+  if(id==='rf'){st.rf=+raw;st.rfTouched=true;schedule()}
+  else if(id==='stress'){st.stress=+raw/100;$('stressOut').textContent=raw+'%';schedule()}
+  else if(id==='conf'){st.conf=+raw/100;schedule()}
+  else if((m=id.match(/^cap(\d)$/))){if(isFinite(v)){st.cap[+m[1]]=Math.max(0,Math.min(100,v));schedule()}}
+  else if((m=id.match(/^mu(\d)$/))){if(isFinite(v)){st.custom[+m[1]]=v;schedule()}}
+  else if((m=id.match(/^mw(\d)$/))){if(isFinite(v)){st.mktW[+m[1]]=Math.max(0,v);schedule()}}
+  else if((m=id.match(/^vw(\d)$/))){st.views[+m[1]]=raw.trim()===''?null:(isFinite(v)?v:st.views[+m[1]]);schedule()}});
+document.addEventListener('change',e=>{const m=e.target.id.match(/^on(\d)$/);if(m){st.on[+m[1]]=e.target.checked;
+  if(st.sel.kind==='asset'&&st.sel.i===+m[1])st.sel={kind:'tan'};schedule()}});
+
+/* ---------- chart interaction ---------- */
+const chart=$('chart'),tip=$('tip');
+function hitTest(px,py){if(!geo)return null;const d=a=>Math.hypot(a.x-px,a.y-py);
+  if(d(geo.rpp)<12)return{kind:'rp',...geo.rpp};
+  if(geo.tp&&d(geo.tp)<12)return{kind:'tan',...geo.tp};
+  if(d(geo.mv)<12)return{kind:'min',...geo.mv};
+  for(const a of geo.apts)if(d(a)<12)return{kind:'asset',...a};
+  let best=null,bd=1e9;for(const f of geo.fpts){const dd=d(f);if(dd<bd){bd=dd;best=f}}
+  return best&&bd<32?{kind:'pt',x:best.x,y:best.y,p:best.p}:null}
+function place(el,x,y,W){const tw=el.offsetWidth,th=el.offsetHeight;let lx=x+14,ly=y-th-10;if(lx+tw>W-4)lx=x-tw-14;if(lx<0)lx=4;if(ly<4)ly=y+14;el.style.left=lx+'px';el.style.top=ly+'px'}
+function showTip(hit){
+  if(!hit||!model){tip.hidden=true;return}const rf=st.rf/100;let html;
+  if(hit.kind==='asset'){const k=hit.k;html=`<b>${ASSETS[hit.ai].name}</b><br><span class="k">기대수익</span> ${pct(model.mu[k])} · <span class="k">변동성</span> ${pct(model.sd[k])}<br><span class="k">샤프</span> ${((model.mu[k]-rf)/model.sd[k]).toFixed(2)} · 클릭해 보기`}
+  else{const p=hit.kind==='rp'?model.rp:hit.kind==='tan'?model.tan:hit.kind==='min'?model.minv:hit.p;
+    html=`<b>${hit.kind==='rp'?'리스크 패리티':hit.kind==='tan'?'최대 샤프':hit.kind==='min'?'최소 분산':'프런티어 포트폴리오'}</b><br><span class="k">기대수익</span> ${pct(p.m)} · <span class="k">변동성</span> ${pct(p.v)}<br><span class="k">샤프</span> ${p.sh.toFixed(2)} · 클릭해 보기`}
+  tip.innerHTML=html;tip.hidden=false;place(tip,hit.x,hit.y,geo.W)}
+chart.addEventListener('pointermove',e=>{const r=chart.getBoundingClientRect(),hit=hitTest(e.clientX-r.left,e.clientY-r.top);
+  hover=hit;chart.style.cursor=hit?'pointer':'default';drawChart();showTip(hit)});
+chart.addEventListener('pointerleave',()=>{hover=null;drawChart();tip.hidden=true});
+chart.addEventListener('click',e=>{const r=chart.getBoundingClientRect(),hit=hitTest(e.clientX-r.left,e.clientY-r.top);if(!hit)return;
+  st.sel=hit.kind==='pt'?{kind:'pt',v:hit.p.v}:hit.kind==='asset'?{kind:'asset',i:hit.ai}:{kind:hit.kind};render();showTip(hit)});
+chart.addEventListener('keydown',e=>{if(!model||!geo||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();
+  const pts=geo.fpts,cur=resolveSel();let k=0;pts.forEach((f,i)=>{if(Math.abs(f.p.v-cur.v)<Math.abs(pts[k].p.v-cur.v))k=i});
+  k=Math.max(0,Math.min(pts.length-1,k+(e.key==='ArrowRight'?3:-3)));st.sel={kind:'pt',v:pts[k].p.v};hover={kind:'pt',...pts[k]};render();showTip({kind:'pt',...pts[k]})});
+chart.addEventListener('blur',()=>{hover=null;tip.hidden=true;drawChart()});
+const bt=$('bt'),bttip=$('bttip');
+bt.addEventListener('pointermove',e=>{if(!btGeo||!btGeo.X)return;const r=bt.getBoundingClientRect(),x=e.clientX-r.left;
+  const i=Math.max(0,Math.min(btGeo.n-1,Math.round((x-btGeo.pad.l)/(btGeo.W-btGeo.pad.l-btGeo.pad.r)*(btGeo.n-1))));
+  btGeo.hi=i;drawBT();bttip.innerHTML=`<b>${ym(mk.months[i])}</b><br><span class="k">선택</span> ${btGeo.p1[i].toFixed(2)}× · <span class="k">동일 비중</span> ${btGeo.eq[i].toFixed(2)}×`;
+  bttip.hidden=false;place(bttip,btGeo.X(i),e.clientY-r.top,btGeo.W)});
+bt.addEventListener('pointerleave',()=>{if(btGeo)btGeo.hi=null;bttip.hidden=true;drawBT()});
+
+const redraw=()=>{if(mk){renderAnswer();drawChart();drawBT()}};
+new ResizeObserver(redraw).observe(chart);new ResizeObserver(redraw).observe(bt);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);
+new MutationObserver(redraw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+buildTables();recompute();
+</script>
+
+</body>
+</html>
